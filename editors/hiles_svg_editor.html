@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiLeS Diagram Editor</title>
+<style>
+  :root { --bg:#f4f6f9; --panel:#fff; --ink:#243247; --accent:#2563eb; --line:#cbd5e1; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px system-ui,Segoe UI,Arial,sans-serif; color:var(--ink); background:var(--bg); height:100vh; display:flex; flex-direction:column }
+  header { padding:10px 16px; background:#172338; color:white; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+  .project-name { display:flex; align-items:center; gap:9px; min-width:260px }
+  .project-name input { width:min(320px,48vw); min-width:150px; border:1px solid #64748b; border-radius:5px; padding:6px 9px; background:#243449; color:white; font:600 14px system-ui }
+  .project-name input:focus { outline:2px solid #93c5fd; outline-offset:1px }
+  .zoom-controls { display:flex; align-items:center; gap:5px }
+  .zoom-controls button { padding:4px 9px; min-width:32px }
+  #zoomLevel { min-width:48px; text-align:center; font-size:12px; color:#475569 }
+  #drawingArea { overscroll-behavior:contain; }
+  header h1 { font-size:17px; margin:0; font-weight:650 }
+  header small { color:#cbd5e1 }
+  .toolbar { display:flex; flex-wrap:wrap; gap:6px; padding:9px; background:#e9eef5; border-bottom:1px solid var(--line) }
+  button, select { border:1px solid #b8c4d3; background:white; border-radius:6px; padding:7px 10px; color:#243247; cursor:pointer; font:inherit }
+  button:hover { border-color:var(--accent); background:#eff6ff }
+  button.active { background:#dbeafe; border-color:var(--accent); color:#1d4ed8; font-weight:650 }
+  button.primary { background:var(--accent); color:white; border-color:var(--accent) }
+  .workspace { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(340px, .85fr); gap:8px; padding:8px }
+  .pane { min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden }
+  .pane-title { padding:8px 11px; background:#f8fafc; border-bottom:1px solid var(--line); font-weight:650; display:flex; justify-content:space-between; align-items:center }
+  #drawingArea { flex:1; min-height:0; min-width:0; overflow:scroll; overscroll-behavior:contain; background-color:white; background-image:linear-gradient(#eef2f7 1px,transparent 1px),linear-gradient(90deg,#eef2f7 1px,transparent 1px); background-size:20px 20px }
+  #diagram { display:block; width:100%; height:100%; min-width:600px; min-height:480px; max-width:none; touch-action:none }
+  #sourceEditor { width:100%; flex:1; min-height:0; overflow:auto; background:#111827; color:#dbeafe; font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace }
+  #sourceEditor .cm-editor { height:100%; min-height:100%; }
+  #sourceEditor .cm-scroller { overflow:auto; font-family:ui-monospace,SFMono-Regular,Consolas,monospace }
+  #sourceEditor .cm-gutters { background:#172338; color:#94a3b8; border:0 }
+  #sourceEditor .cm-activeLineGutter { background:#263449 }
+  #sourceEditor .cm-foldGutter .cm-gutterElement {
+    cursor:pointer !important; color:#60a5fa !important; font-size:19px;
+    font-weight:800; width:18px; text-align:center; padding:0; opacity:1;
+  }
+  #sourceEditor .cm-foldGutter .cm-gutterElement:hover { color:#fff; background:#334155 }
+  .editor-actions { padding:7px 8px; display:flex; flex-wrap:wrap; gap:7px; align-items:center; background:#eaf0f7; border-bottom:1px solid var(--line) }
+  .editor-actions .fold-help { font-size:12px; color:#475569; flex:1 1 190px }
+  #syntaxStatus { padding:6px 10px; border-top:1px solid var(--line); font-size:12px; background:#f8fafc; color:#166534 }
+  #syntaxStatus.error { color:#b91c1c; background:#fef2f2 }
+  .cm-tooltip { z-index:20 }
+  .status { padding:6px 10px; border-top:1px solid var(--line); color:#64748b; font-size:12px }
+  .hint { padding:7px 12px; color:#475569; background:#f8fafc; border-bottom:1px solid var(--line); font-size:12px }
+  .sep { width:1px; background:#cbd5e1; margin:2px 3px }
+  @media(max-width:850px) { .workspace { grid-template-columns:1fr; grid-template-rows:1fr 1fr } }
+</style>
+</head>
+<body>
+<header>
+  <div class="project-name">
+    <h1>HiLeS</h1>
+    <input id="diagramName" type="text" value="Untitled diagram" aria-label="Diagram name" title="This name will be used as the exported SVG filename">
+  </div>
+  <small>SVG-based editor · standalone HTML</small>
+</header>
+<div class="toolbar" id="toolbar">
+  <button data-tool="select" class="active">Select / move</button>
+  <span class="sep"></span>
+  <button data-tool="place">Place</button>
+  <button data-tool="transition">Transition</button>
+  <button data-tool="sample">Sample</button>
+  <button data-tool="hold">Hold</button>
+  <button data-tool="function">Functional block</button>
+  <button data-tool="rectangle">Rectangle block</button>
+  <button data-tool="label" title="Click the canvas to place a text label">Add label</button>
+  <span class="sep"></span>
+  <button data-tool="dotline">Dotted line</button>
+  <button data-tool="dashline">Short-dashed line</button>
+  <button data-tool="solidline">Continuous line</button>
+  <span class="sep"></span>
+  <button id="rotate">Rotate 90°</button>
+  <button id="delete">Delete</button>
+  <button id="token">Toggle token</button>
+  <button id="editText">Edit label / ports</button>
+  <button id="resizeHint">Resize: drag corner</button>
+  <span class="sep"></span>
+  <button id="export" class="primary">Download SVG</button>
+  <button id="clear">Clear</button>
+</div>
+<div class="workspace">
+  <section class="pane">
+    <div class="pane-title">
+      <span>Diagram canvas <span style="font-weight:400;color:#64748b">Click to place · drag to move</span></span>
+      <span class="zoom-controls" aria-label="Zoom controls">
+        <button type="button" id="zoomOut" title="Zoom out">−</button>
+        <span id="zoomLevel">100%</span>
+        <button type="button" id="zoomIn" title="Zoom in">+</button>
+        <button type="button" id="zoomFit" title="Reset zoom">Reset</button>
+      </span>
+    </div>
+    <div class="hint">Choose a tool, then click the canvas. Use Add label to place text. For lines, click start and end points. Select an object to move, rotate, edit or delete it. Two-finger trackpad scroll or scrollbars move the canvas; pinch (or Ctrl + wheel) zooms. Use + / − to zoom.</div>
+    <div id="drawingArea">
+      <svg id="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" aria-label="HiLeS diagram">
+        <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="none" stroke="#263445" stroke-width="1.2"/></marker></defs>
+      </svg>
+    </div>
+    <div class="status" id="status">Tool: Select / move · No object selected</div>
+  </section>
+  <section class="pane">
+    <div class="pane-title">SVG source editor <span style="font-weight:400;color:#64748b">Edit code and apply</span></div>
+    <div class="hint">Readable SVG: one attribute per line and a blank line between objects. Object IDs are P1, T1, S1, H1, FB1 and B1.</div>
+    <div id="sourceEditor" aria-label="SVG source code editor"></div>
+    <div id="syntaxStatus" role="status" aria-live="polite">Loading XML editor…</div>
+    <div style="padding:8px;display:flex;gap:8px;background:#f8fafc">
+      <button id="apply" class="primary">Apply SVG</button>
+      <button id="refresh">Refresh source from canvas</button>
+    </div>
+  </section>
+</div>
+<script type="module">
+import { basicSetup } from "https://esm.sh/codemirror@6.0.1";
+import { xml } from "https://esm.sh/@codemirror/lang-xml@6.1.0";
+import { EditorView } from "https://esm.sh/@codemirror/view@6.36.5";
+import { foldService } from "https://esm.sh/@codemirror/language@6.11.2";
+
+const host = document.getElementById("sourceEditor");
+const status = document.getElementById("syntaxStatus");
+window.hilesCodeEditor = null;
+window.hilesSetSource = (value) => {
+  if (!window.hilesCodeEditor) return;
+  window.hilesCodeEditor.dispatch({
+    changes: { from: 0, to: window.hilesCodeEditor.state.doc.length, insert: value }
+  });
+};
+window.hilesGetSource = () => window.hilesCodeEditor
+  ? window.hilesCodeEditor.state.doc.toString() : "";
+
+function validateXML(text) {
+  const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
+  const error = parsed.querySelector("parsererror");
+  if (error) {
+    const message = (error.textContent || "Malformed XML").replace(/\s+/g, " ").trim();
+    const lineMatch = message.match(/(?:line|línea)\s*(\d+)/i);
+    status.textContent = "XML syntax error" + (lineMatch ? " near line " + lineMatch[1] : "") + ": " + message.slice(0, 220);
+    status.classList.add("error");
+    return false;
+  }
+  if (parsed.documentElement?.localName !== "svg") {
+    status.textContent = "XML is well-formed, but the root element must be <svg>.";
+    status.classList.add("error");
+    return false;
+  }
+  status.textContent = "XML syntax: valid · SVG root detected";
+  status.classList.remove("error");
+  return true;
+}
+
+// Fold service for XML elements, including opening tags whose attributes
+// are spread over multiple lines in the formatted SVG.
+function xmlElementFoldService(state, lineStart, lineEnd) {
+  const text = state.doc.toString();
+  const tokenPattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[A-Za-z_][\w:.-]*\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
+  const tokens = [];
+  let match;
+  while ((match = tokenPattern.exec(text)) !== null) {
+    const token = match[0];
+    if (token.startsWith("<!--") || token.startsWith("<![CDATA[") ||
+        token.startsWith("<?") || token.startsWith("<!")) continue;
+    tokens.push({ text: token, from: match.index, to: match.index + token.length });
+  }
+
+  const firstIndex = tokens.findIndex(t => t.from >= lineStart && t.from <= lineEnd);
+  if (firstIndex < 0) return null;
+
+  const first = tokens[firstIndex];
+  const firstTag = first.text.match(/^<\s*(\/?)\s*([A-Za-z_][\w:.-]*)/);
+  if (!firstTag || firstTag[1] === "/" || /\/\s*>$/.test(first.text)) return null;
+
+  const stack = [firstTag[2]];
+  for (let i = firstIndex + 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    const tag = token.text.match(/^<\s*(\/?)\s*([A-Za-z_][\w:.-]*)/);
+    if (!tag) continue;
+    const closing = tag[1] === "/";
+    const name = tag[2];
+    const selfClosing = /\/\s*>$/.test(token.text);
+
+    if (closing) {
+      if (stack[stack.length - 1] === name) stack.pop();
+      if (stack.length === 0) {
+        return token.from > first.to ? { from: first.to, to: token.from } : null;
+      }
+    } else if (!selfClosing) {
+      stack.push(name);
+    }
+  }
+  return null;
+}
+
+const view = new EditorView({
+  doc: "",
+  extensions: [
+    basicSetup,
+    xml(),
+    foldService.of(xmlElementFoldService),
+    EditorView.lineWrapping,
+    EditorView.updateListener.of(update => {
+      if (update.docChanged) validateXML(update.state.doc.toString());
+    })
+  ],
+  parent: host
+});
+window.hilesCodeEditor = view;
+status.textContent = "XML editor ready · Click the blue ▾ arrow beside an opening XML element to fold it; click ▸ to expand.";
+validateXML("");
+</script>
+
+<script>
+(() => {
+ const NS='http://www.w3.org/2000/svg', svg=document.getElementById('diagram');
+ const sourceText=()=>window.hilesGetSource?window.hilesGetSource():'';
+ const setSource=value=>{if(window.hilesSetSource)window.hilesSetSource(value)};
+ let tool='select', selected=null, lineStart=null, dragging=null, resizeDrag=null;
+ const counts={place:0,transition:0,sample:0,hold:0,function:0,rectangle:0,label:0};
+ const prefixes={place:'P',transition:'T',sample:'S',hold:'H',function:'FB',rectangle:'B',label:'L'};
+ const status=document.getElementById('status');
+ const setStatus=s=>status.textContent=s;
+ const el=(tag,attrs={})=>{const n=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));return n};
+ const label=(g,text,x,y,size=14,anchor='middle')=>{const t=el('text',{x,y,'font-size':size,'text-anchor':anchor,'dominant-baseline':'middle',fill:'#172338',stroke:'none'});t.textContent=text;g.appendChild(t);return t};
+ function nextId(kind){counts[kind]=(counts[kind]||0)+1;return prefixes[kind]+counts[kind]}
+ function group(kind,x,y){
+   const id=nextId(kind);
+   const g=el('g',{class:'hiles-object','data-kind':kind,'data-id':id,transform:`translate(${x} ${y}) rotate(0) scale(1 1)`,stroke:'#263445','stroke-width':'2',fill:'white'});
+   svg.appendChild(g);return g;
+ }
+ function make(kind,x,y){
+   if(!prefixes[kind])return;
+   if(kind==='label'){
+     const textValue=prompt('Text for the new diagram label:','Label');
+     if(textValue===null||!textValue.trim())return;
+     const g=group('label',x,y);
+     g.setAttribute('stroke','none');
+     g.setAttribute('fill','none');
+     g.dataset.label=textValue.trim();
+     label(g,textValue.trim(),0,0,16,'start');
+     select(g);refreshSource();return g;
+   }
+   const g=group(kind,x,y);
+   if(kind==='place'){g.appendChild(el('circle',{cx:0,cy:0,r:25}));g.dataset.token='0';}
+   if(kind==='transition')g.appendChild(el('rect',{x:-8,y:-29,width:16,height:58,rx:1,fill:'#263445'}));
+   if(kind==='sample'||kind==='hold'){g.appendChild(el('path',{d:'M0,-29 L27,25 L-27,25 Z',fill:'white'}));g.dataset.label=kind==='sample'?'Sample':'Hold';label(g,g.dataset.label,0,8,10);}
+   if(kind==='function'){
+     g.appendChild(el('rect',{class:'block-shape',x:-72,y:-38,width:144,height:76,rx:5}));
+     g.dataset.label='Function';g.dataset.inputs='in1';g.dataset.outputs='out1';
+     label(g,'Function',0,-8,14);label(g,'in1',-76,0,11,'end');label(g,'out1',76,0,11,'start');
+     g.appendChild(el('path',{d:'M-72,0 h-9 M72,0 h9',fill:'none'}));
+   }
+   if(kind==='rectangle'){g.appendChild(el('rect',{class:'block-shape',x:-65,y:-35,width:130,height:70,rx:2}));g.dataset.label='Block';label(g,'Block',0,0,14);}
+   // Persistent object identifier, useful both visually and in source code.
+   label(g,g.dataset.id,0,kind==='place'?39:kind==='transition'?39:kind==='sample'||kind==='hold'?42:53,10);
+   select(g);refreshSource();return g;
+ }
+ function updateProjectTitleLabel(){
+   const projectName=document.getElementById('diagramName').value.trim()||'Untitled diagram';
+   let titleGroup=svg.querySelector('[data-project-title="true"]');
+   if(!titleGroup){
+     titleGroup=group('label',30,30);
+     titleGroup.dataset.projectTitle='true';
+     titleGroup.setAttribute('stroke','none');
+     titleGroup.setAttribute('fill','none');
+     label(titleGroup,projectName,0,0,16,'start');
+   }else{
+     let titleText=titleGroup.querySelector('text');
+     if(!titleText) titleText=label(titleGroup,projectName,0,0,16,'start');
+     titleText.textContent=projectName;
+   }
+   titleGroup.dataset.label=projectName;
+   return titleGroup;
+ }
+ const diagramNameInput=document.getElementById('diagramName');
+ updateProjectTitleLabel();
+ diagramNameInput.addEventListener('input',()=>{
+   updateProjectTitleLabel();
+   refreshSource();
+ });
+ function clearSelectionDecoration(){svg.querySelectorAll('.selection-decoration').forEach(n=>n.remove())}
+ function select(g){
+   clearSelectionDecoration();
+   if(selected)selected.removeAttribute('filter');
+   selected=g;
+   if(g){
+     g.setAttribute('filter','drop-shadow(0 0 2px #2563eb)');
+     if(['function','rectangle'].includes(g.dataset.kind))addResizeHandle(g);
+   }
+   setStatus(`Tool: ${tool} · ${g?'Selected: '+g.dataset.id+' ('+g.dataset.kind+')':'No object selected'}`);
+ }
+ function addResizeHandle(g){
+   const b=g.getBBox(), d=el('g',{class:'selection-decoration',transform:g.getAttribute('transform')||''});
+   d.appendChild(el('rect',{x:b.x,y:b.y,width:b.width,height:b.height,fill:'none',stroke:'#2563eb','stroke-width':1.2,'stroke-dasharray':'4 3'}));
+   d.appendChild(el('circle',{class:'resize-handle',cx:b.x+b.width,cy:b.y+b.height,r:6,fill:'#2563eb',stroke:'white','stroke-width':1.5,style:'cursor:nwse-resize'}));
+   svg.appendChild(d);
+ }
+ function prettyNode(node,depth=0){
+   const pad='  '.repeat(depth);
+   if(node.nodeType===Node.TEXT_NODE)return node.textContent.trim()?pad+node.textContent.trim(): '';
+   if(node.nodeType!==Node.ELEMENT_NODE)return '';
+   const attrs=[...node.attributes].map(a=>`${pad}  ${a.name}="${a.value.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"`).join('\n');
+   const open=pad+'<'+node.tagName+(attrs?'\n'+attrs:'')+'>';
+   const children=[...node.childNodes].map(n=>prettyNode(n,depth+1)).filter(Boolean);
+   if(!children.length)return pad+'<'+node.tagName+(attrs?'\n'+attrs:'')+'/>';
+   return open+'\n'+children.join('\n')+'\n'+pad+'</'+node.tagName+'>';
+ }
+ function formattedSVG(){
+   const clone=svg.cloneNode(true);
+   // Omit temporary selection handles from the editable/exported source.
+   clone.querySelectorAll('.selection-decoration').forEach(n=>n.remove());
+   const attrs=[...clone.attributes].map(a=>`  ${a.name}="${a.value}"`).join('\n');
+   const children=[...clone.children].map(n=>prettyNode(n,1)).join('\n\n');
+   return `<svg\n${attrs}>\n${children}\n</svg>`;
+ }
+ function refreshSource(){setSource(formattedSVG())}
+ function point(evt){const p=svg.createSVGPoint();p.x=evt.clientX;p.y=evt.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
+
+ // Zoom enlarges the SVG drawing surface inside a scrollable viewport.
+ // This makes the native horizontal/vertical scrollbars and two-finger trackpad
+ // scrolling available for navigating large diagrams.
+ const initialViewBox={x:0,y:0,width:1000,height:700};
+ let currentZoom=1;
+ const zoomLabel=document.getElementById('zoomLevel');
+ const drawingArea=document.getElementById('drawingArea');
+ function canvasBaseSize(){
+   const width=Math.max(600,drawingArea.clientWidth);
+   return {width,height:Math.max(480,width*0.7)};
+ }
+ function applyCanvasSize(){
+   const base=canvasBaseSize();
+   svg.style.width=(base.width*currentZoom)+'px';
+   svg.style.height=(base.height*currentZoom)+'px';
+   // Scale the grid together with the SVG drawing.
+   const gridStep=20*currentZoom;
+   drawingArea.style.backgroundSize=`${gridStep}px ${gridStep}px`;
+   zoomLabel.textContent=Math.round(currentZoom*100)+'%';
+ }
+ function zoomAt(factor,clientX,clientY){
+   const oldZoom=currentZoom;
+   const nextZoom=Math.max(0.25,Math.min(4,oldZoom*factor));
+   if(Math.abs(nextZoom-oldZoom)<0.0001)return;
+   const rect=drawingArea.getBoundingClientRect();
+   const px=clientX==null?drawingArea.clientWidth/2:clientX-rect.left;
+   const py=clientY==null?drawingArea.clientHeight/2:clientY-rect.top;
+   // Keep the diagram point beneath the pointer stationary while zooming.
+   const contentX=(drawingArea.scrollLeft+px)/oldZoom;
+   const contentY=(drawingArea.scrollTop+py)/oldZoom;
+   currentZoom=nextZoom;
+   applyCanvasSize();
+   drawingArea.scrollLeft=Math.max(0,contentX*nextZoom-px);
+   drawingArea.scrollTop=Math.max(0,contentY*nextZoom-py);
+ }
+ document.getElementById('zoomIn').addEventListener('click',()=>zoomAt(1.2));
+ document.getElementById('zoomOut').addEventListener('click',()=>zoomAt(1/1.2));
+ document.getElementById('zoomFit').addEventListener('click',()=>{
+   currentZoom=1;
+   applyCanvasSize();
+   drawingArea.scrollLeft=0;
+   drawingArea.scrollTop=0;
+ });
+ applyCanvasSize();
+ window.addEventListener('resize',()=>{
+   const oldLeft=drawingArea.scrollLeft, oldTop=drawingArea.scrollTop;
+   applyCanvasSize();
+   drawingArea.scrollLeft=oldLeft;
+   drawingArea.scrollTop=oldTop;
+ });
+ drawingArea.addEventListener('wheel',e=>{
+   // Trackpad pinch is normally reported as Ctrl+wheel by modern browsers.
+   // Ordinary two-finger trackpad scrolling remains native canvas panning.
+   if(!e.ctrlKey&&!e.metaKey)return;
+   e.preventDefault();
+   const factor=Math.exp(-e.deltaY*0.008);
+   zoomAt(factor,e.clientX,e.clientY);
+ },{passive:false});
+ function setTool(t){tool=t;lineStart=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));setStatus('Tool: '+t+' · Click canvas to use tool')}
+ document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
+ svg.addEventListener('pointerdown',e=>{
+   const p=point(e), target=e.target.closest('.hiles-object');
+   if(e.target.classList.contains('resize-handle') && selected){
+     const b=selected.getBBox(), tr=selected.getAttribute('transform').match(/translate\(([-\d.]+)[ ,]([-\d.]+)\) rotate\(([-\d.]+)\) scale\(([-\d.]+)[ ,]([-\d.]+)\)/);
+     if(tr){resizeDrag={g:selected,start:p,bbox:b,baseX:+tr[4],baseY:+tr[5],originX:+tr[1],originY:+tr[2],rotation:+tr[3]};svg.setPointerCapture(e.pointerId)}
+     e.stopPropagation();return;
+   }
+   if(tool==='select'){
+     if(target){select(target);dragging={g:target,start:p,transform:target.getAttribute('transform')};svg.setPointerCapture(e.pointerId)}
+     else select(null);
+     return;
+   }
+   if(['dotline','dashline','solidline'].includes(tool)){
+     if(!lineStart){lineStart=p;setStatus('Line: choose end point')}
+     else{
+       const line=el('line',{x1:lineStart.x,y1:lineStart.y,x2:p.x,y2:p.y,stroke:'#263445','stroke-width':2,'marker-end':'url(#arrow)'});
+       if(tool==='dotline'){line.setAttribute('stroke-dasharray','1 7');line.setAttribute('stroke-linecap','round')}
+       if(tool==='dashline')line.setAttribute('stroke-dasharray','8 5');
+       svg.appendChild(line);lineStart=null;refreshSource();setStatus('Line created');
+     }return;
+   }
+   make(tool,p.x,p.y);
+ });
+ svg.addEventListener('pointermove',e=>{
+   const p=point(e);
+   if(resizeDrag){
+     const r=resizeDrag, dx=p.x-r.start.x,dy=p.y-r.start.y;
+     const sx=Math.max(.25,Math.min(5,r.baseX*(1+dx/Math.max(30,r.bbox.width))));
+     const sy=Math.max(.25,Math.min(5,r.baseY*(1+dy/Math.max(30,r.bbox.height))));
+     r.g.setAttribute('transform',`translate(${r.originX} ${r.originY}) rotate(${r.rotation}) scale(${sx} ${sy})`);
+     clearSelectionDecoration();addResizeHandle(r.g);return;
+   }
+   if(!dragging)return;
+   const m=dragging.transform.match(/translate\(([-\d.]+)[ ,]([-\d.]+)\) rotate\(([-\d.]+)\) scale\(([-\d.]+)[ ,]([-\d.]+)\)/);
+   if(m)dragging.g.setAttribute('transform',`translate(${+m[1]+p.x-dragging.start.x} ${+m[2]+p.y-dragging.start.y}) rotate(${m[3]}) scale(${m[4]} ${m[5]})`);
+   clearSelectionDecoration();if(selected&&['function','rectangle'].includes(selected.dataset.kind))addResizeHandle(selected);
+ });
+ svg.addEventListener('pointerup',()=>{if(dragging||resizeDrag){dragging=null;resizeDrag=null;refreshSource()}});
+ document.getElementById('rotate').onclick=()=>{
+   if(!selected)return;
+   const m=selected.getAttribute('transform').match(/translate\(([-\d.]+)[ ,]([-\d.]+)\) rotate\(([-\d.]+)\) scale\(([-\d.]+)[ ,]([-\d.]+)\)/);
+   if(m)selected.setAttribute('transform',`translate(${m[1]} ${m[2]}) rotate(${(+m[3]+90)%360}) scale(${m[4]} ${m[5]})`);
+   select(selected);refreshSource();
+ };
+ document.getElementById('delete').onclick=()=>{if(selected){selected.remove();selected=null;clearSelectionDecoration();refreshSource();setStatus('Object deleted')}};
+ document.getElementById('token').onclick=()=>{
+   if(!selected||selected.dataset.kind!=='place')return;
+   const old=selected.querySelector('.token-dot');if(old)old.remove();else selected.appendChild(el('circle',{class:'token-dot',cx:0,cy:0,r:7,fill:'#263445',stroke:'none'}));
+   selected.dataset.token=old?'0':'1';refreshSource();
+ };
+ document.getElementById('editText').onclick=()=>{
+   if(!selected||!['function','rectangle','sample','hold','label'].includes(selected.dataset.kind))return;
+   if(selected.dataset.kind==='function'){
+     const name=prompt('Functional block text:',selected.dataset.label||'Function');if(name===null)return;
+     const ins=prompt('Input argument names (comma-separated):',selected.dataset.inputs||'in1');if(ins===null)return;
+     const outs=prompt('Output argument names (comma-separated):',selected.dataset.outputs||'out1');if(outs===null)return;
+     selected.dataset.label=name;selected.dataset.inputs=ins;selected.dataset.outputs=outs;
+     selected.querySelectorAll('text').forEach(t=>t.remove());label(selected,name,0,-8,14);
+     ins.split(',').map(s=>s.trim()).filter(Boolean).forEach((v,i)=>label(selected,v,-76,i*15,11,'end'));
+     outs.split(',').map(s=>s.trim()).filter(Boolean).forEach((v,i)=>label(selected,v,76,i*15,11,'start'));
+     label(selected,selected.dataset.id,0,53,10);
+   }else{
+     const isProjectTitle=selected.dataset.projectTitle==='true';
+     const name=prompt(isProjectTitle?'Diagram title:':'Label text:',selected.dataset.label||'');if(name===null)return;
+     if(isProjectTitle){
+       diagramNameInput.value=name;
+       updateProjectTitleLabel();
+     }else{
+       selected.dataset.label=name;
+       const texts=selected.querySelectorAll('text');if(texts.length)texts[0].textContent=name;
+     }
+   }select(selected);refreshSource();
+ };
+ document.getElementById('apply').onclick=()=>{
+   try{
+     const xmlText=sourceText();
+     const parsed=new DOMParser().parseFromString(xmlText,'image/svg+xml');
+     if(parsed.querySelector('parsererror'))throw Error('Invalid SVG syntax');
+     const root=parsed.documentElement;if(root.localName!=='svg')throw Error('The source must contain an <svg> root element');
+     while(svg.firstChild)svg.removeChild(svg.firstChild);
+     [...root.attributes].forEach(a=>svg.setAttribute(a.name,a.value));
+     [...root.childNodes].forEach(n=>svg.appendChild(document.importNode(n,true)));
+     selected=null;clearSelectionDecoration();refreshSource();setStatus('SVG applied successfully');
+   }catch(err){setStatus('SVG error: '+err.message);alert('Could not apply SVG: '+err.message)}
+ };
+ document.getElementById('refresh').onclick=refreshSource;
+ function getExportDrawingBounds(){
+   const rootMatrix=svg.getCTM();
+   if(!rootMatrix) return {minX:0,minY:0,maxX:1000,maxY:700};
+   const rootInverse=rootMatrix.inverse();
+   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+   [...svg.children].forEach(node=>{
+     if(node.tagName.toLowerCase()==='defs' || node.classList.contains('selection-decoration')) return;
+     try{
+       const box=node.getBBox();
+       const matrix=rootInverse.multiply(node.getCTM());
+       const corners=[
+         new DOMPoint(box.x,box.y),
+         new DOMPoint(box.x+box.width,box.y),
+         new DOMPoint(box.x,box.y+box.height),
+         new DOMPoint(box.x+box.width,box.y+box.height)
+       ].map(point=>point.matrixTransform(matrix));
+       corners.forEach(point=>{
+         minX=Math.min(minX,point.x); minY=Math.min(minY,point.y);
+         maxX=Math.max(maxX,point.x); maxY=Math.max(maxY,point.y);
+       });
+     }catch(err){ console.warn('Could not measure SVG element for export:',err); }
+   });
+   if(!Number.isFinite(minX)) return {minX:0,minY:0,maxX:1000,maxY:700};
+   return {minX,minY,maxX,maxY};
+ }
+ document.getElementById('export').onclick=()=>{
+   const nameInput=document.getElementById('diagramName');
+   const projectName=(nameInput.value.trim()||'hiles-diagram');
+   const safeName=projectName.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'')||'hiles-diagram';
+
+   // The project name is a normal label inside the diagram canvas.
+   // The frame surrounds all diagram elements and labels.
+   updateProjectTitleLabel();
+   const bounds=getExportDrawingBounds();
+   const margin=24;
+   const contentWidth=Math.max(1,bounds.maxX-bounds.minX);
+   const contentHeight=Math.max(1,bounds.maxY-bounds.minY);
+   const frameX=bounds.minX-margin;
+   const frameY=bounds.minY-margin;
+   const frameWidth=contentWidth+2*margin;
+   const frameHeight=contentHeight+2*margin;
+
+   const exported=svg.cloneNode(true);
+   exported.querySelectorAll('.selection-decoration').forEach(n=>n.remove());
+   exported.setAttribute('viewBox',`${frameX} ${frameY} ${frameWidth} ${frameHeight}`);
+   exported.setAttribute('width',String(frameWidth));
+   exported.setAttribute('height',String(frameHeight));
+
+   const title=el('title');title.textContent=projectName;
+   const frame=document.createElementNS('http://www.w3.org/2000/svg','rect');
+   frame.setAttribute('x',frameX); frame.setAttribute('y',frameY);
+   frame.setAttribute('width',frameWidth); frame.setAttribute('height',frameHeight);
+   frame.setAttribute('fill','none'); frame.setAttribute('stroke','#263445');
+   frame.setAttribute('stroke-width','1.5'); frame.setAttribute('vector-effect','none');
+   frame.setAttribute('data-export-frame','true');
+
+   // Insert the frame behind the drawing. The filename is already a
+   // normal label in the SVG canvas at its actual diagram position.
+   const defs=exported.querySelector('defs');
+   if(defs) defs.after(frame);
+   else exported.insertBefore(frame,exported.firstChild);
+   exported.insertBefore(title,exported.firstChild);
+
+   const blob=new Blob([new XMLSerializer().serializeToString(exported)],{type:'image/svg+xml;charset=utf-8'});
+   const a=document.createElement('a');const url=URL.createObjectURL(blob);
+   a.href=url;a.download=safeName+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ document.getElementById('clear').onclick=()=>{if(confirm('Clear the entire diagram?')){[...svg.children].forEach(n=>{if(n.tagName!=='defs')n.remove()});selected=null;clearSelectionDecoration();refreshSource()}};
+ document.getElementById('resizeHint').onclick=()=>setStatus('Select a functional or rectangular block, then drag the blue lower-right handle to resize it.');
+ setTimeout(refreshSource, 250);
+})();
+</script>
+</body>
+</html>

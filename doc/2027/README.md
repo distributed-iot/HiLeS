@@ -1,2 +1,6 @@
 
-![](place.svg)
+A
+
+B![?](images/place.svg)C
+
+D

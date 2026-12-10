@@ -41,7 +41,7 @@ $$
 In the basic HiLeS formalism, in a specific time $\tau$, each place capacity can contain at most one token.
 
 $$
-p.M(\tau)\in\{0,1\},\quad p\in P
+p.M(\tau)\in\\{0,1\\},\quad p\in P
 $$
 
 A place can therefore be either:

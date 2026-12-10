@@ -184,8 +184,7 @@ $$
 
 Where:
 
-* $
-\begin{aligned}
+* $\begin{aligned}
 \mathbb{Fn}_{a,b}=
 \bigg\{&
 (-1)^s
@@ -195,10 +194,8 @@ Where:
 &0\leq k<2^a,\\
 &-(2^{b-1}-2)\leq e\leq 2^{b-1}-1
 \bigg\}
-\end{aligned}
-$
-* $
-\begin{aligned}
+\end{aligned}$
+* $\begin{aligned}
 \mathbb{Fs}_{a,b}=
 \bigg\{&
 (-1)^s\frac{k}{2^a}2^{-(2^{b-1}-2)}
@@ -206,23 +203,14 @@ $
 &s\in\{0,1\},\\
 &1\leq k<2^a
 \bigg\}
-\end{aligned}
-$
+\end{aligned}$
 
 The theorical interval that represent the simbols are:
 
-* $
-0\leq \text{"+0"} \leq 1 \frac{2^{-(2^{b-1}+a-2)}}{2}
-$
-* $
--\frac{2^{-(2^{b-1}+a-2)}}{2} \leq \text{"-0"}<0
-$
-* $
-+\infty\geq(2-2^{-(a+1)})2^{2^{b-1}-1}
-$
-* $
--\infty\leq-(2-2^{-(a+1)})2^{2^{b-1}-1}
-$
+* $0\leq \text{"+0"} \leq 1 \frac{2^{-(2^{b-1}+a-2)}}{2}$
+* $-\frac{2^{-(2^{b-1}+a-2)}}{2} \leq \text{"-0"}<0$
+* $+\infty\geq(2-2^{-(a+1)})2^{2^{b-1}-1}$
+* $-\infty\leq-(2-2^{-(a+1)})2^{2^{b-1}-1}$
 
 In practice, it might be impossible to guarantee that.
 

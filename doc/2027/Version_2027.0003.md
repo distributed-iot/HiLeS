@@ -18,9 +18,7 @@ It is based on Petri nets and extends their capabilities with Boolean signals, c
 
 Petri nets were first introduced by Carl Adam Petri (1962) in his doctoral dissertation, Kommunikation mit Automaten. A Petri net is formally defined as:
 
-$$
-N=(P,T,Pre,Post,M_0)
-$$
+$$N=(P,T,Pre,Post,M_0)$$
 
 Where:
 
